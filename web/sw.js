@@ -1,4 +1,4 @@
-const CACHE = 'lost-player-web-v1';
+const CACHE = 'lost-player-web-v2';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/engine.js', './js/storage.js', './js/spotify.js', './js/youtube.js', './js/app.js',
