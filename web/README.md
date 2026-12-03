@@ -48,6 +48,7 @@ O modo YouTube Music filtra a categoria Música do YouTube. **Não existe API of
 - Medidores L/R (LED ou barra), pico/RMS/frequência dominante.
 - RTA de 1/3 de oitava (31 bandas), pico por banda, espectrograma e osciloscópio.
 - Cinco temas, brilho neon, animações e favoritos.
+- **Media Session**: capa/título/artista e play/pause/próxima/anterior/seek aparecem nos controles de mídia do telefone (lock screen, Control Center, fone Bluetooth).
 - Biblioteca persistida em IndexedDB, com deduplicação por nome+tamanho.
 
 ## Diferenças em relação ao app nativo
