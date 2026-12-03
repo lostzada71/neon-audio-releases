@@ -40,6 +40,8 @@
     settings: Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem('lost.settings') || '{}')),
     status: '',
     ytPlaying: false,
+    serverUrl: localStorage.getItem('lost.serverUrl') || '',
+    serverTracks: [],
     search: { local: '', spotify: '', youtube: '' },
     ytMode: 'yt',
     ytItems: [],
@@ -75,7 +77,7 @@
 
   function sourceLabel() {
     if (!state.current) return 'AGUARDANDO';
-    return { local: 'ARQUIVO LOCAL', spotify: 'SPOTIFY', youtube: state.ytMode === 'music' ? 'YOUTUBE MUSIC' : 'YOUTUBE' }[state.current.source] || (state.current.url ? 'ARQUIVO LOCAL' : 'AGUARDANDO');
+    return { local: 'ARQUIVO LOCAL', server: 'SERVIDOR', spotify: 'SPOTIFY', youtube: state.ytMode === 'music' ? 'YOUTUBE MUSIC' : 'YOUTUBE' }[state.current.source] || (state.current.url ? 'ARQUIVO LOCAL' : 'AGUARDANDO');
   }
 
   function refreshSource() {
@@ -128,7 +130,7 @@
     refreshSource();
 
     try {
-      if (item.source === 'local') {
+      if (item.source === 'local' || item.source === 'server') {
         const ok = await E.playUrl(item.url);
         if (!ok) setStatus('O navegador bloqueou a reprodução. Toque novamente no play.', true);
       } else if (item.source === 'spotify') {
@@ -206,7 +208,7 @@
   function progressInfo() {
     let t = 0, d = 0;
     if (!state.current) return { t, d };
-    if (state.current.source === 'local') { t = E.currentTime; d = E.duration; }
+    if (state.current.source === 'local' || state.current.source === 'server') { t = E.currentTime; d = E.duration; }
     else if (state.current.source === 'youtube') { t = YT.time(); d = YT.duration(); }
     else if (state.current.source === 'spotify' && state.spCurrent) {
       t = (state.spCurrent.progress_ms || 0) / 1000;
@@ -219,7 +221,7 @@
     if (!('mediaSession' in navigator)) return;
     const c = state.current;
     if (!c) { navigator.mediaSession.metadata = null; return; }
-    const playing = c.source === 'local' ? E.playing : (c.source === 'youtube' ? !!state.ytPlaying : !!playingExternal());
+    const playing = (c.source === 'local' || c.source === 'server') ? E.playing : (c.source === 'youtube' ? !!state.ytPlaying : !!playingExternal());
     const key = c.id + '|' + playing + '|' + c.title;
     if (mediaKey !== key) {
       mediaKey = key;
@@ -322,6 +324,7 @@
       (source === 'local' ? '<span class="d">' + fmt(t.duration) + '</span>' : '') +
       (source === 'youtube' ? '<span class="badge yt">' + (state.ytMode === 'music' ? 'YT MUSIC' : 'YOUTUBE') + '</span>' : '') +
       (source === 'spotify' ? '<span class="badge sp">SPOTIFY</span>' : '') +
+      (source === 'server' ? '<span class="badge">PC</span>' : '') +
       (source === 'local' ? '<span class="fav ' + (fav ? 'on' : '') + '" data-act="fav" data-id="' + esc(t.id) + '">' + (fav ? '★' : '☆') + '</span>' +
         '<span class="fav" data-act="del" data-id="' + esc(t.id) + '">🗑</span>' : '') +
       '</div>';
@@ -346,6 +349,13 @@
       '<input type="search" data-act="search-local" placeholder="Buscar faixa, artista ou arquivo" value="' + esc(state.search.local) + '">' +
       '<div style="margin-top:8px">' + (local.length ? local.map((t, i) => trackRow(t, i, 'local')).join('') :
         '<div class="tiny muted" style="padding:18px 0;text-align:center">Nenhuma música local. Toque em “Importar músicas”.</div>') + '</div></div>' +
+
+      '<div class="panel"><div class="panel-head"><span class="panel-title">Servidor de música (PC)</span><span class="panel-trail">' + (state.serverTracks.length ? state.serverTracks.length + ' FAIXAS' : 'SAME ORIGEM / CORS') + '</span></div>' +
+      '<div class="row"><input type="text" data-act="server-url" placeholder="http://192.168.1.10:8080 (vazio = este servidor)" value="' + esc(state.serverUrl) + '">' +
+      '<button data-act="server-connect">Conectar</button></div>' +
+      (state.serverTracks.length ? '<div style="margin-top:10px">' + state.serverTracks.map((t, i) => trackRow(t, i, 'server')).join('') + '</div>' :
+        '<div class="tiny muted" style="margin-top:8px">Rode <b>python server/serve.py --music "sua pasta"</b> no PC e abra esta página pelo IP dele. Se estiver usando o link do GitHub Pages, use um túnel HTTPS.</div>') +
+      '</div>' +
 
       '<div class="panel"><div class="panel-head"><span class="panel-title">Spotify</span><span class="panel-trail">' + (SP.connected() ? 'CONECTADO' : 'DESCONECTADO') + '</span></div>' +
       (SP.connected() ?
@@ -612,6 +622,33 @@
         if (q) playItem(q, state.ytItems);
         break;
       }
+      case 'play-server': {
+        const t = state.serverTracks.find((x) => x.id === data.id);
+        if (t) playItem(t, state.serverTracks);
+        break;
+      }
+      case 'server-connect': {
+        const base = (state.serverUrl || '').replace(/\/+$/, '');
+        try {
+          const res = await fetch(base + '/catalog.json', { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const tracks = (data.tracks || []).map((t) => ({
+            id: base + '/' + t.file,
+            source: 'server',
+            title: t.title,
+            artist: t.artist || 'Servidor',
+            url: base + '/' + t.file,
+            duration: t.duration || 0
+          }));
+          state.serverTracks = tracks;
+          setStatus(tracks.length ? tracks.length + ' música(s) no servidor.' : 'Servidor conectado, mas sem músicas na pasta.', !tracks.length);
+        } catch (e) {
+          setStatus('Não conectei: ' + e.message + '. Se esta página estiver em HTTPS, use um túnel HTTPS para o PC.', true);
+        }
+        render();
+        break;
+      }
       case 'play-spotify': {
         const t = SP._lastResults && SP._lastResults.find((x) => x.uri === data.id);
         const item = t && { id: t.uri, source: 'spotify', title: t.name, artist: (t.artists || []).map((a) => a.name).join(', '), thumb: t.album && t.album.images && t.album.images[0] && t.album.images[0].url, uri: t.uri, uris: SP._lastResults.map((x) => x.uri) };
@@ -723,6 +760,9 @@
       } else if (act === 'animations') {
         state.settings.animations = el.checked; saveSettings();
         document.body.classList.toggle('no-anim', !el.checked);
+      } else if (act === 'server-url') {
+        state.serverUrl = el.value.trim();
+        localStorage.setItem('lost.serverUrl', state.serverUrl);
       } else if (act === 'sp-id') {
         SP.setClientId(el.value);
       } else if (act === 'yt-key') {

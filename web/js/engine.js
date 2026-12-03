@@ -41,6 +41,9 @@
 
       this.media = new Audio();
       this.media.preload = 'metadata';
+      // Necessário para que áudio de outro servidor (com CORS) possa entrar
+      // no grafo do Web Audio — sem isso o nó de áudio fica mudo.
+      this.media.crossOrigin = 'anonymous';
       this.source = ctx.createMediaElementSource(this.media);
 
       this.preampGain = ctx.createGain();

@@ -57,7 +57,8 @@ O modo YouTube Music filtra a categoria Música do YouTube. **Não existe API of
 |---|---|---|
 | Arquivos locais | importados com seletor nativo | escolhidos no navegador e salvos em IndexedDB |
 | Execução em segundo plano | suportada (`UIBackgroundModes: audio`) | limitada pelo navegador mobile |
-| Pendrive USB | via app Arquivos | não acessível |
+| Pendrive USB | via app Arquivos | não acessível diretamente; use um servidor na rede (`server/README.md`) |
+| Músicas em um PC | — | `python server/serve.py --music "sua pasta"` e conecte na Biblioteca |
 | Spotify / YouTube | — | comandos pela Web API / player incorporado |
 | EQ e medidores | no áudio do app | apenas nos arquivos locais (Spotify/YouTube tocam fora do navegador) |
 
