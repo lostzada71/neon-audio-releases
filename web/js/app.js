@@ -39,6 +39,7 @@
     favorites: new Set(JSON.parse(localStorage.getItem('lost.favorites') || '[]')),
     settings: Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem('lost.settings') || '{}')),
     status: '',
+    ytPlaying: false,
     search: { local: '', spotify: '', youtube: '' },
     ytMode: 'yt',
     ytItems: [],
@@ -146,6 +147,7 @@
   }
 
   function onYTState(code) {
+    state.ytPlaying = code === 1;
     if (code === 0 && state.settings.repeat === 'all') { next(); return; }
     updateProgress();
   }
@@ -198,16 +200,61 @@
     }
   }
 
-  function updateProgress() {
-    const bar = $('progress'), now = $('t-now'), total = $('t-total');
-    if (!bar || !state.current) return;
+  let mediaKey = '';
+  let mediaLast = 0;
+
+  function progressInfo() {
     let t = 0, d = 0;
+    if (!state.current) return { t, d };
     if (state.current.source === 'local') { t = E.currentTime; d = E.duration; }
     else if (state.current.source === 'youtube') { t = YT.time(); d = YT.duration(); }
     else if (state.current.source === 'spotify' && state.spCurrent) {
       t = (state.spCurrent.progress_ms || 0) / 1000;
       d = ((state.spCurrent.item && state.spCurrent.item.duration_ms) || 0) / 1000;
     }
+    return { t, d };
+  }
+
+  function syncMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const c = state.current;
+    if (!c) { navigator.mediaSession.metadata = null; return; }
+    const playing = c.source === 'local' ? E.playing : (c.source === 'youtube' ? !!state.ytPlaying : !!playingExternal());
+    const key = c.id + '|' + playing + '|' + c.title;
+    if (mediaKey !== key) {
+      mediaKey = key;
+      try {
+        if (window.MediaMetadata) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: c.title || 'Lost Player',
+            artist: c.artist || '',
+            album: c.album || '',
+            artwork: c.thumb ? [{ src: c.thumb, sizes: '512x512', type: 'image/jpeg' }] : []
+          });
+        }
+        navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+      } catch (e) { /* navegador sem suporte */ }
+    }
+    const now = performance.now();
+    if (now - mediaLast > 900) {
+      mediaLast = now;
+      const { t, d } = progressInfo();
+      if (d && navigator.mediaSession.setPositionState) {
+        try { navigator.mediaSession.setPositionState({ duration: d, playbackRate: 1, position: Math.min(t, d) }); }
+        catch (e) { /* alguns navegadores rejeitam posição */ }
+      }
+    }
+  }
+
+  function playingExternal() {
+    if (state.current.source === 'spotify') return !!(state.spCurrent && state.spCurrent.is_playing);
+    return state.ytPlaying;
+  }
+
+  function updateProgress() {
+    const bar = $('progress'), now = $('t-now'), total = $('t-total');
+    if (!bar || !state.current) return;
+    const { t, d } = progressInfo();
     bar.style.width = (d ? Math.min(100, (t / d) * 100) : 0) + '%';
     now.textContent = fmt(t);
     total.textContent = fmt(d);
@@ -538,6 +585,7 @@
   function frame() {
     requestAnimationFrame(frame);
     updateProgress();
+    syncMediaSession();
     if (state.tab === 'player') { updateMeters(); drawMini(); }
     if (state.tab === 'analyzer') drawAnalyzer();
   }
@@ -722,6 +770,30 @@
       if (e.code !== 'Space' || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
       e.preventDefault(); togglePlay();
     });
+
+    E.onPlayState = () => syncMediaSession();
+
+    if ('mediaSession' in navigator) {
+      const set = (action, handler) => {
+        try { navigator.mediaSession.setActionHandler(action, handler); } catch (e) { /* ação não suportada */ }
+      };
+      set('play', () => togglePlay());
+      set('pause', () => togglePlay());
+      set('previoustrack', () => prev());
+      set('nexttrack', () => next());
+      set('seekto', (e) => {
+        const { d } = progressInfo();
+        if (d && e.seekToPosition != null) seekRatio(e.seekToPosition / d);
+      });
+      set('seekbackward', (e) => {
+        const { t, d } = progressInfo();
+        if (d) seekRatio(Math.max(0, (t - (e.seekOffset || 10)) / d));
+      });
+      set('seekforward', (e) => {
+        const { t, d } = progressInfo();
+        if (d) seekRatio(Math.min(1, (t + (e.seekOffset || 10)) / d));
+      });
+    }
 
     E.onEnded = () => {
       if (state.settings.repeat === 'all') next();
